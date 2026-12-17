@@ -1,6 +1,6 @@
 [project]
 name = "Jackpot"
-version = "1.0.0"
+version = "1.0.1"
 description = "Slot machines always land three of a kind: every pull gives a prize."
 authors = [{ name = "Angel" }]
 license = "MIT"

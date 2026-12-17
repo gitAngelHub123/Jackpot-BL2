@@ -6,6 +6,7 @@
 # Moxxi: 3 Vault (arma legendaria) y 3 "3 Bar" (eridio), 50 % cada uno.
 # Tiny Tina (eridio): solo 3 Vault (arma perlada), 100 %.
 # MIT License (c) 2026 Angel - ver LICENSE
+import time
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,13 @@ from unrealsdk.unreal import BoundFunction, UObject, WrappedStruct
 
 REGISTRO = Path(__file__).parent / "registro.txt"
 _originales: dict[str, list[float]] = {}  # sorteo -> pesos originales (para desactivar)
-_estado: dict[str, Any] = {"mapa": None, "t": 0.0, "ult": -99.0}
+_estado: dict[str, Any] = {"mundo": None, "desde": 0.0, "revisar": 0.0, "ult": 0.0}
+
+# Mapas de paso (pantallas de carga y menú): ahí el juego está cargando y borrando objetos,
+# y tocar las máquinas en ese momento puede cerrarlo (reporte de Nexus, 2026-12-12).
+DE_PASO = {"fakeentry", "fakeentry_p", "loader", "entry", "menumap", "none"}
+ESPERA = 5.0     # segundos con el jugador ya en el mapa antes de tocar algo
+CADA = 10.0      # segundos entre revisiones
 
 
 def log(msg: str, consola: bool = False) -> None:
@@ -77,6 +84,16 @@ def _maquinas() -> list[UObject]:
     return defs
 
 
+def _escribir(b: UObject, pesos: list[float]) -> None:
+    """Cambia los números en su lugar: reemplazar la lista obligaría al juego a mover memoria."""
+    lista = b.Conditions
+    if len(lista) != len(pesos):
+        return
+    for i, w in enumerate(pesos):
+        if lista[i] != w:
+            lista[i] = w
+
+
 def _aplicar() -> None:
     for d in _maquinas():
         try:
@@ -99,7 +116,7 @@ def _aplicar() -> None:
                     nuevos = [0.0 if _es_perdida(eventos.get(s, ""), maq) or w <= 0 else 1.0
                               for s, w in enumerate(originales)]
                     if nuevos != pesos:
-                        b.Conditions = nuevos
+                        _escribir(b, nuevos)
                         quitados = [eventos[s] for s in eventos if _es_perdida(eventos[s], maq)]
                         log(f"{d._path_name()}: sin {quitados}", consola=True)
         except Exception as e:
@@ -109,26 +126,40 @@ def _aplicar() -> None:
 def _restaurar() -> None:
     for clave, pesos in _originales.items():
         try:
-            unrealsdk.find_object("Behavior_RandomBranch", clave).Conditions = pesos
+            _escribir(unrealsdk.find_object("Behavior_RandomBranch", clave), pesos)
         except Exception:
             pass
 
 
 @hook("WillowGame.WillowPlayerController:PlayerTick", Type.POST)
 def on_tick(obj: UObject, _a: WrappedStruct, _r: Any, _f: BoundFunction) -> None:
-    """Las máquinas se cargan con cada mapa (y las de DLC solo en su mapa): se revisa al entrar."""
+    """Las máquinas se cargan con cada mapa (y las de DLC solo en su mapa): se revisa ya dentro."""
+    ahora = time.monotonic()
+    if ahora < _estado["revisar"]:
+        return
+    _estado["revisar"] = ahora + 1.0
     try:
-        wi = obj.WorldInfo
-        mapa, t = str(wi.GetMapName(True)), float(wi.TimeSeconds)
-        if mapa != _estado["mapa"] or t < _estado["t"]:
-            _estado.update(mapa=mapa, ult=-99.0)
-        _estado["t"] = t
-        if _estado["ult"] < 0 or t - _estado["ult"] > 10:
-            _estado["ult"] = t
-            _aplicar()
+        # Sin personaje (menú, cargas) no se consulta ni se toca nada.
+        mapa = "" if obj.Pawn is None or obj.WorldInfo is None else str(obj.WorldInfo.GetMapName(True))
+        # Ojo: la ruta de WorldInfo no sirve, en BL2 siempre es "Loader" sea cual sea el mapa.
+        if not mapa or mapa.lower() in DE_PASO:
+            _estado["mundo"] = None
+            return
+        if mapa != _estado["mundo"]:
+            _estado.update(mundo=mapa, desde=ahora, ult=0.0)
+            log(f"Mapa: {mapa}")
+        if ahora - _estado["desde"] < ESPERA or (_estado["ult"] and ahora - _estado["ult"] < CADA):
+            return
+        _estado["ult"] = ahora
+        _aplicar()
     except Exception as e:
         log(f"ERROR: {e!r}")
 
 
-log("=== Jackpot cargado 1.0.0")
-build_mod(on_enable=_aplicar, on_disable=_restaurar)
+def _al_activar() -> None:
+    """No se toca nada aquí (puede ser el menú o una carga): lo hace on_tick al estar en un mapa."""
+    _estado.update(mundo=None, revisar=0.0, ult=0.0)
+
+
+log("=== Jackpot cargado 1.0.1")
+build_mod(on_enable=_al_activar, on_disable=_restaurar)

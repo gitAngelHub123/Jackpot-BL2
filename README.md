@@ -31,6 +31,7 @@ Every slot machine pull lands **three of a kind** and gives one of the best priz
 ```
 WINEDLLOVERRIDES="ddraw=n,b" %command%
 ```
+If the game gets stuck on a black screen at startup, add `-nostartupmovies` at the end.
 
 ### Notes
 - Recommended for offline / single-player.
@@ -64,6 +65,7 @@ Cada tirada de las tragamonedas saca **3 figuras iguales** y da uno de los mejor
 ```
 WINEDLLOVERRIDES="ddraw=n,b" %command%
 ```
+Si el juego se queda en pantalla negra al arrancar, agrega `-nostartupmovies` al final.
 
 ### Notas
 - Recomendado para jugar sin conexión / un jugador.
